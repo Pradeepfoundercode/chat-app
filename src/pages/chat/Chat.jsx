@@ -330,7 +330,7 @@ export default function Chat() {
     };
 
     return (
-        <div className="flex h-[calc(100vh-10.5rem)] min-h-[520px] max-h-[760px] overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
+        <div className="flex h-[calc(100dvh-5.5rem)] sm:h-[calc(100dvh-6.5rem)] sm:min-h-[520px] max-h-[760px] overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
 
             {/* Users Sidebar */}
             <aside

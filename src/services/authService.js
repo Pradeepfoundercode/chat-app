@@ -21,7 +21,9 @@ export async function updateProfile(payload) {
   return data;
 }
 
-export async function getUsers() {
-  const { data } = await apiInstant.get(AUTH_ENDPOINTS.USERS);
+export async function getUsers({ search = '', page = 1, limit = 10 } = {}) {
+  const { data } = await apiInstant.get(AUTH_ENDPOINTS.USERS, {
+    params: { search, page, limit },
+  });
   return data;
 }

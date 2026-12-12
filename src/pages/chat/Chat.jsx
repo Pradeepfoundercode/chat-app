@@ -94,8 +94,19 @@ export default function Chat() {
   const [imagePreview, setImagePreview] = useState(null);
   const [isUploading, setIsUploading] = useState(false);
 
+  const [isOtherUserTyping, setIsOtherUserTyping] = useState(false);
+
+  const typingTimeoutRef = useRef(null);
+  const isTypingRef = useRef(false);
+
   const messagesEndRef = useRef(null);
   const imageInputRef = useRef(null);
+
+  useEffect(() => {
+  return () => {
+    clearTimeout(typingTimeoutRef.current);
+  };
+}, []);
 
   // Debounced search
   useEffect(() => {
@@ -234,10 +245,55 @@ export default function Chat() {
     };
   }, []);
 
+  // Stop typing
+const stopTyping = () => {
+  clearTimeout(typingTimeoutRef.current);
+
+  if (isTypingRef.current && activeConversation?.id) {
+    socket.emit("typing:stop", {
+      conversationId: activeConversation.id,
+    });
+  }
+
+  isTypingRef.current = false;
+};
+
+
+// Handle typing
+const handleTyping = (value) => {
+
+  if (!activeConversation?.id || !socket.connected) {
+    return;
+  }
+
+  if (!value.trim()) {
+    stopTyping();
+    return;
+  }
+
+  // Emit typing:start only once
+  if (!isTypingRef.current) {
+    socket.emit("typing:start", {
+      conversationId: activeConversation.id,
+    });
+
+    isTypingRef.current = true;
+  }
+
+  // Reset previous timer
+  clearTimeout(typingTimeoutRef.current);
+
+  // Stop typing after 2 seconds of inactivity
+  typingTimeoutRef.current = setTimeout(() => {
+    stopTyping();
+  }, 500);
+};
   // Open conversation
   const handleSelectUser = async (item) => {
     try {
       setIsOpeningChat(true);
+      stopTyping();
+setIsOtherUserTyping(false);
 
       setSelectedUser(item);
       setActiveConversation(null);
@@ -394,12 +450,63 @@ export default function Chat() {
     };
   }, [activeConversation?.id, currentUser?.id]);
 
+
+  // Listen for typing indicator
+useEffect(() => {
+
+  const handleTypingStart = (data) => {
+
+    if (
+      Number(data.conversationId) !==
+      Number(activeConversation?.id)
+    ) {
+      return;
+    }
+
+    if (Number(data.userId) === Number(currentUser?.id)) {
+      return;
+    }
+
+    setIsOtherUserTyping(true);
+  };
+
+
+  const handleTypingStop = (data) => {
+
+    if (
+      Number(data.conversationId) !==
+      Number(activeConversation?.id)
+    ) {
+      return;
+    }
+
+    if (Number(data.userId) === Number(currentUser?.id)) {
+      return;
+    }
+
+    setIsOtherUserTyping(false);
+  };
+
+
+  socket.on("typing:start", handleTypingStart);
+  socket.on("typing:stop", handleTypingStop);
+
+
+  return () => {
+    socket.off("typing:start", handleTypingStart);
+    socket.off("typing:stop", handleTypingStop);
+
+    setIsOtherUserTyping(false);
+  };
+
+}, [activeConversation?.id, currentUser?.id]);
   // Auto scroll
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({
-      behavior: 'smooth',
-    });
-  }, [activeMessages]);
+useEffect(() => {
+  messagesEndRef.current?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'end',
+  });
+}, [activeMessages, isOtherUserTyping]);
 
   // Add message to local state without duplicates
   const addMessageToState = (savedMessage) => {
@@ -423,6 +530,7 @@ export default function Chat() {
     event.preventDefault();
 
     const content = messageText.trim();
+    stopTyping();
 
     if (!content || !activeConversation?.id || isSending) {
       return;
@@ -568,9 +676,8 @@ export default function Chat() {
 
       {/* Users Sidebar */}
       <aside
-        className={`flex w-full flex-col border-r border-border md:w-80 lg:w-96 ${
-          selectedUser ? 'hidden md:flex' : 'flex'
-        }`}
+        className={`flex w-full flex-col border-r border-border md:w-80 lg:w-96 ${selectedUser ? 'hidden md:flex' : 'flex'
+          }`}
       >
         <div className="border-b border-border px-5 py-4">
           <h1 className="text-lg font-bold tracking-tight text-text">
@@ -648,11 +755,10 @@ export default function Chat() {
                     <button
                       type="button"
                       onClick={() => handleSelectUser(item)}
-                      className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors ${
-                        isSelected
+                      className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors ${isSelected
                           ? 'border-l-4 border-primary bg-primary/10'
                           : 'hover:bg-bg/70'
-                      }`}
+                        }`}
                     >
                       <div className="relative shrink-0">
                         {item.profile_image ? (
@@ -721,9 +827,8 @@ export default function Chat() {
 
       {/* Chat Window */}
       <section
-        className={`flex-1 flex-col bg-bg/40 ${
-          selectedUser ? 'flex' : 'hidden md:flex'
-        }`}
+        className={`flex-1 flex-col bg-bg/40 ${selectedUser ? 'flex' : 'hidden md:flex'
+          }`}
       >
         {selectedUser ? (
           <>
@@ -769,10 +874,12 @@ export default function Chat() {
                 </h2>
 
                 <p className="truncate text-xs text-muted">
-                  {onlineUserIds.includes(Number(selectedUser.id))
-                    ? 'Online'
-                    : 'Offline'}
-                </p>
+  {isOtherUserTyping
+    ? 'Typing...'
+    : onlineUserIds.includes(Number(selectedUser.id))
+      ? 'Online'
+      : 'Offline'}
+</p>
               </div>
             </header>
 
@@ -808,20 +915,18 @@ export default function Chat() {
                   return (
                     <div
                       key={message.id}
-                      className={`flex ${
-                        isMine ? 'justify-end' : 'justify-start'
-                      }`}
+                      className={`flex ${isMine ? 'justify-end' : 'justify-start'
+                        }`}
                     >
                       <div
-                        className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm shadow-xs ${
-                          isMine
+                        className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm shadow-xs ${isMine
                             ? 'rounded-br-sm bg-primary text-surface'
                             : 'rounded-bl-sm border border-border bg-surface text-text'
-                        }`}
+                          }`}
                       >
                         {/* Image or text message */}
                         {message.messageType === 'image' &&
-                        message.attachmentUrl ? (
+                          message.attachmentUrl ? (
                           <a
                             href={message.attachmentUrl}
                             target="_blank"
@@ -842,19 +947,17 @@ export default function Chat() {
 
                         {/* Time and read receipt */}
                         <div
-                          className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
-                            isMine ? 'text-surface/75' : 'text-muted'
-                          }`}
+                          className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${isMine ? 'text-surface/75' : 'text-muted'
+                            }`}
                         >
                           <span>{formatTime(message.createdAt)}</span>
 
                           {isMine && (
                             <CheckCheck
-                              className={`h-4 w-4 ${
-                                isRead
+                              className={`h-4 w-4 ${isRead
                                   ? 'text-blue-400'
                                   : 'text-surface/70'
-                              }`}
+                                }`}
                             />
                           )}
                         </div>
@@ -864,7 +967,22 @@ export default function Chat() {
                 })
               )}
 
-              <div ref={messagesEndRef} />
+
+{/* WhatsApp-style typing indicator */}
+{isOtherUserTyping && (
+  <div className="flex justify-start">
+    <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm border border-border bg-surface px-4 py-3 shadow-xs">
+      <span className="h-2 w-2 animate-bounce rounded-full bg-muted [animation-delay:-0.3s]" />
+      <span className="h-2 w-2 animate-bounce rounded-full bg-muted [animation-delay:-0.15s]" />
+      <span className="h-2 w-2 animate-bounce rounded-full bg-muted" />
+    </div>
+  </div>
+)}
+
+<div ref={messagesEndRef} />
+
+
+             
             </div>
 
             {/* Image Preview */}
@@ -917,7 +1035,12 @@ export default function Chat() {
               <input
                 type="text"
                 value={messageText}
-                onChange={(event) => setMessageText(event.target.value)}
+                onChange={(event) => {
+    const value = event.target.value;
+
+    setMessageText(value);
+    handleTyping(value);
+  }}
                 placeholder={`Message ${selectedUser.name || ''}...`}
                 className="min-w-0 flex-1 rounded-xl border border-border bg-bg/60 px-4 py-2.5 text-sm text-text placeholder:text-muted/70 focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20"
               />

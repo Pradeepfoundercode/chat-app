@@ -1,5 +1,6 @@
-import socket from "../../socket/socket.js";
 
+import { useEffect, useState } from "react";
+import socket from "../../socket/socket.js";
 
 function Socket() {
     const [connected, setConnected] = useState(false);
@@ -7,11 +8,12 @@ function Socket() {
     const [timer, setTimer] = useState(null);
 
     useEffect(() => {
+
         const handleConnect = () => {
             setConnected(true);
             console.log("Connected:", socket.id);
         };
-          
+
         const handleDisconnect = () => {
             setConnected(false);
             console.log("Socket disconnected");
@@ -22,9 +24,10 @@ function Socket() {
             console.log("Server message:", data);
         };
 
-        const handleTimerCount = (data) => {
-            setTimer(data);
-            console.log(data, "timecount");
+        // Global timer listener
+        const handleTimerCount = (seconds) => {
+            setTimer(seconds);
+            console.log("Global Timer:", seconds);
         };
 
         socket.on("connect", handleConnect);
@@ -42,18 +45,24 @@ function Socket() {
 
             socket.disconnect();
         };
+
     }, []);
 
     return (
         <div>
-            
+
+            <p>
+                Status: {connected ? "Connected" : "Disconnected"}
+            </p>
+
             <p>{message}</p>
 
-            {timer !== null && <h3>Timer: {timer}s</h3>}
+            {timer !== null && (
+                <h3>Timer: {timer}s</h3>
+            )}
+
         </div>
     );
 }
 
 export default Socket;
-
-
